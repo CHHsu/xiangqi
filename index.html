@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大盤象棋</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600;900&family=Noto+Sans+TC:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 茶館牆上掛的講解大盤，沉穩、手作感
+   IDEA: 一塊木製示範大棋盤，掛在宣紙色牆面上
+   PICTURE: 棋盤本身佔滿首屏，棋子是象牙色木圓片
+   COLOUR and TYPE: 木色主調、胡桃木框、朱紅點綴；Noto Serif TC 刻字
+   LAYOUT: 左棋盤右操作面板，窄螢幕上下堆疊 */
+:root{color-scheme:light dark;--bg:light-dark(#efe6d2,#17120e);--ink:light-dark(#2a1f17,#efe4d0);--mute:light-dark(#6f5d4c,#b3a28c);--panel:light-dark(#f8f2e4,#231b15);--line:light-dark(#d9cbb0,#3a2e24);--red:#b3261e;--wood:#e4b974;--frame:#5a3420}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1040px;margin:0 auto;padding:clamp(16px,3vw,36px) max(4vw,12px)}
+h1{font:900 clamp(30px,5vw,44px)/1.05 "Noto Serif TC",serif;margin:0 0 4px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 18px;font-size:15px}
+.game{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.game{grid-template-columns:minmax(0,1fr)}}
+.board{background:var(--frame);border-radius:14px;padding:clamp(6px,1.4vw,14px);box-shadow:0 18px 40px -18px #000a,inset 0 2px 0 #ffffff22}
+.board svg{display:block;width:100%;height:auto;border-radius:6px;touch-action:manipulation;user-select:none}
+.pc{transition:transform .18s ease}
+.pc.sel{transform:translateY(-5px)}
+</style>
+<div class="wrap">
+<h1>大盤象棋</h1>
+<p class="sub">點選棋子再點目標位置即可走棋。可雙人對弈，也可以和電腦下。</p>
+<div class="game">
+<div class="board"><svg id="bd" viewBox="0 0 580 640" aria-label="象棋棋盤"></svg></div>
+<style>
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:16px}
+.status{font:900 24px/1.2 "Noto Serif TC",serif;display:flex;align-items:center;gap:10px}
+.dot{width:18px;height:18px;border-radius:50%;flex:none;border:2px solid #0004}
+.status.check{color:var(--red)}
+.hint{color:var(--mute);font-size:14px;margin-top:4px;min-height:1.4em}
+.lbl{font-size:13px;color:var(--mute);margin-bottom:6px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.acts button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:transparent}
+.seg button[aria-pressed=true]{background:var(--frame);color:#f6e9d2;border-color:var(--frame)}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.acts button:hover,.seg button:hover{border-color:var(--red)}
+.log{max-height:300px;overflow:auto;border-top:1px solid var(--line);padding-top:10px;margin:0;list-style:none;font:600 16px/1.9 "Noto Serif TC",serif;counter-reset:n}
+.log li{display:grid;grid-template-columns:2.4em 1fr 1fr;counter-increment:n}
+.log li::before{content:counter(n)".";color:var(--mute);font:13px/2.2 "Noto Sans TC",sans-serif}
+.log .r{color:var(--red)}
+.empty{color:var(--mute);font-size:14px}
+</style>
+<aside class="panel">
+<div><div class="status" id="st"><span class="dot" id="sd"></span><span id="stt">紅方先走</span></div><div class="hint" id="hn"></div></div>
+<div><div class="lbl">對弈模式</div><div class="seg" id="mode"><button data-m="2p" aria-pressed="true">雙人對弈</button><button data-m="ai" aria-pressed="false">對電腦（執紅）</button></div></div>
+<div id="lvw" hidden><div class="lbl">電腦難度</div><div class="seg" id="lv"><button data-l="2" aria-pressed="false">入門</button><button data-l="3" aria-pressed="true">普通</button><button data-l="4" aria-pressed="false">進階</button></div></div>
+<div class="acts"><button id="undo">悔棋</button><button id="flip">翻轉棋盤</button><button id="reset">重新開始</button></div>
+<div><div class="lbl">棋譜</div><ol class="log" id="log"></ol></div>
+</aside>
+</div>
+</div>
+<script>
+{
+const NM={K:'帥',A:'仕',E:'相',H:'傌',R:'俥',C:'炮',P:'兵',k:'將',a:'士',e:'象',h:'馬',r:'車',c:'包',p:'卒'};
+const START='rheakaehr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RHEAKAEHR';
+const D4=[[1,0],[-1,0],[0,1],[0,-1]],DG=[[1,1],[1,-1],[-1,1],[-1,-1]];
+const CN='一二三四五六七八九',FW='１２３４５６７８９';
+const S=60,M=50;
+const side=c=>c?(c===c.toUpperCase()?'r':'b'):null;
+const opp=s=>s==='r'?'b':'r';
+function parse(f){const b=[];for(const row of f.split('/'))for(const ch of row){if(/\d/.test(ch))for(let i=0;i<+ch;i++)b.push(null);else b.push(ch)}return b}
+
+function pseudo(b,i){
+  const c=b[i],s=side(c),x=i%9,y=(i/9)|0,T=c.toUpperCase(),out=[];
+  const ok=(x,y)=>x>=0&&x<9&&y>=0&&y<10;
+  const at=(x,y)=>b[y*9+x];
+  const add=(nx,ny)=>{if(!ok(nx,ny))return;const t=at(nx,ny);if(!t||side(t)!==s)out.push(ny*9+nx)};
+  const pal=(nx,ny)=>nx>=3&&nx<=5&&(s==='r'?ny>=7&&ny<=9:ny>=0&&ny<=2);
+  if(T==='K'){
+    for(const[dx,dy]of D4)if(pal(x+dx,y+dy))add(x+dx,y+dy);
+    const dy=s==='r'?-1:1;let ny=y+dy;            // 王見王：可直接吃對方將帥
+    while(ok(x,ny)){const t=at(x,ny);if(t){if(t.toUpperCase()==='K'&&side(t)!==s)out.push(ny*9+x);break}ny+=dy}
+  }else if(T==='A'){for(const[dx,dy]of DG)if(pal(x+dx,y+dy))add(x+dx,y+dy)}
+  else if(T==='E'){for(const[dx,dy]of DG){const nx=x+2*dx,ny=y+2*dy;if(!ok(nx,ny)||(s==='r'?ny<5:ny>4)||at(x+dx,y+dy))continue;add(nx,ny)}}
+  else if(T==='H'){for(const[dx,dy]of D4){if(!ok(x+dx,y+dy)||at(x+dx,y+dy))continue;
+    if(dx){add(x+2*dx,y+1);add(x+2*dx,y-1)}else{add(x+1,y+2*dy);add(x-1,y+2*dy)}}}
+  else if(T==='R'||T==='C'){for(const[dx,dy]of D4){let nx=x+dx,ny=y+dy,jump=false;
+    while(ok(nx,ny)){const t=at(nx,ny);
+      if(T==='R'){if(!t)out.push(ny*9+nx);else{if(side(t)!==s)out.push(ny*9+nx);break}}
+      else if(!jump){if(!t)out.push(ny*9+nx);else jump=true}
+      else if(t){if(side(t)!==s)out.push(ny*9+nx);break}
+      nx+=dx;ny+=dy}}}
+  else if(T==='P'){const f=s==='r'?-1:1;add(x,y+f);if(s==='r'?y<=4:y>=5){add(x-1,y);add(x+1,y)}}
+  return out;
+}
+function inCheck(b,s){
+  const k=b.indexOf(s==='r'?'K':'k');if(k<0)return true;
+  for(let i=0;i<90;i++)if(b[i]&&side(b[i])!==s&&pseudo(b,i).includes(k))return true;
+  return false;
+}
+function mv(b,f,t){const n=b.slice();n[t]=n[f];n[f]=null;return n}
+function legal(b,s){const r=[];for(let i=0;i<90;i++)if(b[i]&&side(b[i])===s)for(const t of pseudo(b,i))if(!inCheck(mv(b,i,t),s))r.push([i,t]);return r}
+
+// ---- 電腦：alpha-beta 搜尋 ----
+const VAL={K:10000,R:900,H:400,C:450,E:200,A:200,P:100};
+function pval(c,i){const T=c.toUpperCase();let x=i%9,y=(i/9)|0;if(side(c)==='b')y=9-y;
+  let v=VAL[T];const cen=4-Math.abs(x-4);
+  if(T==='P'&&y<=4)v+=70+cen*10+(4-y)*8-(y===0?40:0);
+  else if(T==='H')v+=cen*8+(y<=6?20:0);
+  else if(T==='C')v+=(x===4?20:0)+(y>=7?10:0);
+  else if(T==='R')v+=cen*4+(y<=4?20:0);
+  return v}
+function evalB(b){let v=0;for(let i=0;i<90;i++)if(b[i])v+=side(b[i])==='r'?pval(b[i],i):-pval(b[i],i);return v}
+function moves(b,s){const r=[];for(let i=0;i<90;i++)if(b[i]&&side(b[i])===s)for(const t of pseudo(b,i))r.push([i,t,b[t]?VAL[b[t].toUpperCase()]*10-VAL[b[i].toUpperCase()]:0]);return r.sort((a,c)=>c[2]-a[2])}
+function search(b,s,d,al,be){
+  if(d===0)return s==='r'?evalB(b):-evalB(b);
+  let best=-1e9;
+  for(const[f,t]of moves(b,s)){
+    if(b[t]&&b[t].toUpperCase()==='K')return 1e6+d;
+    const v=-search(mv(b,f,t),opp(s),d-1,-be,-al);
+    if(v>best)best=v;if(v>al)al=v;if(al>=be)break;
+  }
+  return best;
+}
+function bestMove(b,s,d){
+  const ms=legal(b,s).map(m=>[m[0],m[1],b[m[1]]?VAL[b[m[1]].toUpperCase()]:0]).sort((a,c)=>c[2]-a[2]);
+  let best=null,bv=-1e9,al=-1e9;
+  for(const[f,t]of ms){const v=-search(mv(b,f,t),opp(s),d-1,-1e9,-al)+Math.random()*6;
+    if(v>bv){bv=v;best=[f,t]}if(v>al)al=v}
+  return best;
+}
+
+// ---- 棋譜記法 ----
+function notate(b,f,t){
+  const c=b[f],s=side(c),T=c.toUpperCase(),x=f%9,y=(f/9)|0,tx=t%9,ty=(t/9)|0;
+  const file=n=>s==='r'?CN[8-n]:FW[n];
+  let head=NM[c]+file(x);
+  const same=[];for(let yy=0;yy<10;yy++)if(b[yy*9+x]===c)same.push(yy);
+  if(same.length>1&&T!=='P'||same.length===2){const front=s==='r'?Math.min(...same):Math.max(...same);head=(y===front?'前':'後')+NM[c]}
+  if(ty===y)return head+'平'+file(tx);
+  const fwd=s==='r'?ty<y:ty>y;
+  const dist='KRCP'.includes(T)?(s==='r'?CN[Math.abs(ty-y)-1]:FW[Math.abs(ty-y)-1]):file(tx);
+  return head+(fwd?'進':'退')+dist;
+}
+
+// ---- 狀態與畫面 ----
+const $=id=>document.getElementById(id);
+const svg=$('bd');
+let st,mode='2p',level=3,flip=false,sel=null,busy=false;
+function reset(){st={b:parse(START),turn:'r',hist:[],last:null,over:null};sel=null;busy=false;render()}
+const P=(x,y)=>flip?[M+(8-x)*S,M+(9-y)*S]:[M+x*S,M+y*S];
+
+function boardSVG(){
+  let g=`<defs><linearGradient id="wd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecc78a"/><stop offset=".55" stop-color="#e0b26a"/><stop offset="1" stop-color="#d4a15a"/></linearGradient>
+  <radialGradient id="pf" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#fffaf0"/><stop offset=".7" stop-color="#f1e1c0"/><stop offset="1" stop-color="#d9c19a"/></radialGradient>
+  <filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="2.4" flood-color="#3a1f0c" flood-opacity=".45"/></filter></defs>
+  <rect width="580" height="640" fill="url(#wd)"/><g stroke="#5b3a1e" stroke-width="1.6" fill="none">
+  <rect x="${M-6}" y="${M-6}" width="${8*S+12}" height="${9*S+12}" stroke-width="3"/>`;
+  for(let y=0;y<10;y++)g+=`<line x1="${M}" y1="${M+y*S}" x2="${M+8*S}" y2="${M+y*S}"/>`;
+  for(let x=0;x<9;x++){if(x===0||x===8)g+=`<line x1="${M+x*S}" y1="${M}" x2="${M+x*S}" y2="${M+9*S}"/>`;
+    else g+=`<line x1="${M+x*S}" y1="${M}" x2="${M+x*S}" y2="${M+4*S}"/><line x1="${M+x*S}" y1="${M+5*S}" x2="${M+x*S}" y2="${M+9*S}"/>`}
+  for(const y0 of[0,7])g+=`<line x1="${M+3*S}" y1="${M+y0*S}" x2="${M+5*S}" y2="${M+(y0+2)*S}"/><line x1="${M+5*S}" y1="${M+y0*S}" x2="${M+3*S}" y2="${M+(y0+2)*S}"/>`;
+  const marks=[[1,2],[7,2],[1,7],[7,7],[0,3],[2,3],[4,3],[6,3],[8,3],[0,6],[2,6],[4,6],[6,6],[8,6]];
+  for(const[x,y]of marks){const cx=M+x*S,cy=M+y*S;for(const[dx,dy]of DG){if(x+dx<0||x+dx>8)continue;
+    g+=`<path d="M${cx+dx*4} ${cy+dy*14}V${cy+dy*4}H${cx+dx*14}"/>`}}
+  g+=`</g><g font-family="Noto Serif TC,serif" font-weight="900" font-size="34" fill="#5b3a1e" opacity=".85" text-anchor="middle">
+  <text x="${M+1.9*S}" y="${M+4.5*S+12}" letter-spacing="14">楚 河</text><text x="${M+6.1*S}" y="${M+4.5*S+12}" letter-spacing="14">漢 界</text></g>`;
+  return g;
+}
+const BASE=boardSVG();
+
+function render(){
+  const b=st.b;let g=BASE;
+  if(st.last)for(const i of st.last){const[cx,cy]=P(i%9,(i/9)|0);g+=`<rect x="${cx-29}" y="${cy-29}" width="58" height="58" rx="6" fill="#b3261e" opacity=".16"/>`}
+  const tgt=sel!==null?legal(b,st.turn).filter(m=>m[0]===sel).map(m=>m[1]):[];
+  const ck=inCheck(b,st.turn)?b.indexOf(st.turn==='r'?'K':'k'):-1;
+  for(let i=0;i<90;i++){const c=b[i];if(!c)continue;const[cx,cy]=P(i%9,(i/9)|0),r=side(c)==='r';
+    const col=r?'#b3261e':'#1f1b18';
+    g+=`<g class="pc${sel===i?' sel':''}" filter="url(#sh)"><circle cx="${cx}" cy="${cy}" r="26" fill="url(#pf)" stroke="${i===ck?'#ff2a1a':'#8a6a44'}" stroke-width="${i===ck?4:1.5}"/>
+    <circle cx="${cx}" cy="${cy}" r="21" fill="none" stroke="${col}" stroke-width="1.6"/>
+    <text x="${cx}" y="${cy+9.5}" text-anchor="middle" font-family="Noto Serif TC,serif" font-weight="900" font-size="27" fill="${col}">${NM[c]}</text></g>`}
+  if(sel!==null){const[cx,cy]=P(sel%9,(sel/9)|0);g+=`<circle cx="${cx}" cy="${cy-5}" r="29" fill="none" stroke="#1d6fd6" stroke-width="3"/>`}
+  for(const t of tgt){const[cx,cy]=P(t%9,(t/9)|0);
+    g+=b[t]?`<circle cx="${cx}" cy="${cy}" r="29" fill="none" stroke="#1d6fd6" stroke-width="3" stroke-dasharray="6 5"/>`:`<circle cx="${cx}" cy="${cy}" r="8" fill="#1d6fd6" opacity=".75"/>`}
+  svg.innerHTML=g;
+
+  const who=st.turn==='r'?'紅方':'黑方';
+  $('sd').style.background=st.turn==='r'?'#b3261e':'#1f1b18';
+  const stEl=$('st');stEl.classList.toggle('check',ck>=0&&!st.over);
+  $('stt').textContent=st.over?st.over:(ck>=0?`${who}被將軍！`:`輪到${who}`);
+  $('hn').textContent=busy?'電腦思考中…':st.over?'按「重新開始」再來一局':(sel!==null&&!tgt.length?'這顆棋子目前沒有可走的位置':'');
+  const h=st.hist;let li='';
+  for(let k=0;k<h.length;k+=2)li+=`<li><span class="r">${h[k].name}</span><span>${h[k+1]?h[k+1].name:''}</span></li>`;
+  const log=$('log');log.innerHTML=li||'<div class="empty">尚未開始，紅方先走。</div>';log.scrollTop=log.scrollHeight;
+}
+
+function play(f,t){
+  const name=notate(st.b,f,t);
+  st.hist.push({b:st.b,turn:st.turn,last:st.last,name});
+  st.b=mv(st.b,f,t);st.last=[f,t];st.turn=opp(st.turn);sel=null;
+  if(!legal(st.b,st.turn).length){const loser=st.turn==='r'?'紅方':'黑方',win=st.turn==='r'?'黑方':'紅方';
+    st.over=inCheck(st.b,st.turn)?`${win}勝！${loser}被將死`:`${win}勝！${loser}困斃`}
+  render();
+  if(mode==='ai'&&st.turn==='b'&&!st.over){busy=true;render();setTimeout(()=>{const m=bestMove(st.b,'b',level);busy=false;if(m)play(m[0],m[1]);else render()},350)}
+}
+
+svg.addEventListener('click',e=>{
+  if(st.over||busy)return;if(mode==='ai'&&st.turn!=='r')return;
+  const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());
+  let x=Math.round((p.x-M)/S),y=Math.round((p.y-M)/S);if(x<0||x>8||y<0||y>9)return;
+  if(flip){x=8-x;y=9-y}const i=y*9+x,c=st.b[i];
+  if(sel!==null&&legal(st.b,st.turn).some(m=>m[0]===sel&&m[1]===i)){play(sel,i);return}
+  sel=(c&&side(c)===st.turn&&sel!==i)?i:null;render();
+});
+$('undo').onclick=()=>{if(busy||!st.hist.length)return;let n=mode==='ai'?(st.turn==='r'?2:1):1;
+  while(n--&&st.hist.length){const h=st.hist.pop();st.b=h.b;st.turn=h.turn;st.last=h.last}st.over=null;sel=null;render()};
+$('flip').onclick=()=>{flip=!flip;render()};
+$('reset').onclick=reset;
+$('mode').onclick=e=>{const m=e.target.dataset.m;if(!m)return;mode=m;
+  for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===m);$('lvw').hidden=m!=='ai';if(m==='ai')flip=false;reset()};
+$('lv').onclick=e=>{const l=e.target.dataset.l;if(!l)return;level=+l;for(const b of $('lv').children)b.setAttribute('aria-pressed',b.dataset.l===l)};
+reset();
+}
+</script>
+</body>
+</html>
