@@ -12,8 +12,10 @@
    PICTURE: 棋盤本身佔滿首屏，棋子是象牙色木圓片
    COLOUR and TYPE: 木色主調、胡桃木框、朱紅點綴；Noto Serif TC 刻字
    LAYOUT: 左棋盤右操作面板，窄螢幕上下堆疊 */
-:root{color-scheme:light dark;--bg:light-dark(#efe6d2,#17120e);--ink:light-dark(#2a1f17,#efe4d0);--mute:light-dark(#6f5d4c,#b3a28c);--panel:light-dark(#f8f2e4,#231b15);--line:light-dark(#d9cbb0,#3a2e24);--red:#b3261e;--wood:#e4b974;--frame:#5a3420}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* 不用 light-dark()：iOS 17.5 以前的 Safari 不支援，整組顏色會失效 */
+:root{color-scheme:light dark;--bg:#efe6d2;--ink:#2a1f17;--mute:#6f5d4c;--panel:#f8f2e4;--line:#d9cbb0;--red:#b3261e;--wood:#e4b974;--frame:#5a3420}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17120e;--ink:#efe4d0;--mute:#b3a28c;--panel:#231b15;--line:#3a2e24}}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark;--bg:#17120e;--ink:#efe4d0;--mute:#b3a28c;--panel:#231b15;--line:#3a2e24}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -29,7 +31,7 @@ h1{font:900 clamp(30px,5vw,44px)/1.05 "Noto Serif TC",serif;margin:0 0 4px;text-
 .game{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:24px;align-items:start}
 @media(max-width:860px){.game{grid-template-columns:minmax(0,1fr)}}
 .board{background:var(--frame);border-radius:14px;padding:clamp(6px,1.4vw,14px);box-shadow:0 18px 40px -18px #000a,inset 0 2px 0 #ffffff22}
-.board svg{display:block;width:100%;height:auto;border-radius:6px;touch-action:manipulation;user-select:none}
+.board svg{display:block;width:100%;height:auto;border-radius:6px;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .pc{transition:transform .18s ease}
 .pc.sel{transform:translateY(-5px)}
 </style>
@@ -212,8 +214,9 @@ function play(f,t){
 
 svg.addEventListener('click',e=>{
   if(st.over||busy)return;if(mode==='ai'&&st.turn!=='r')return;
-  const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());
-  let x=Math.round((p.x-M)/S),y=Math.round((p.y-M)/S);if(x<0||x>8||y<0||y>9)return;
+  // 用 getBoundingClientRect 換算座標：舊版 Safari 的 getScreenCTM 在縮放或捲動時會算錯
+  const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*580/r.width,py=(e.clientY-r.top)*640/r.height;
+  let x=Math.round((px-M)/S),y=Math.round((py-M)/S);if(x<0||x>8||y<0||y>9)return;
   if(flip){x=8-x;y=9-y}const i=y*9+x,c=st.b[i];
   if(sel!==null&&legal(st.b,st.turn).some(m=>m[0]===sel&&m[1]===i)){play(sel,i);return}
   sel=(c&&side(c)===st.turn&&sel!==i)?i:null;render();
